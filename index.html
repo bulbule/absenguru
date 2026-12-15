@@ -548,8 +548,8 @@
                 <span><b>Peringatan:</b> Anda tidak terdaftar pada jadwal ini. Klik tombol di bawah jika Anda adalah Guru Pengganti.</span>
             </div>
 
-            <!-- PENGINGAT 2 JP: wajib absen lagi di jam berikutnya -->
-            <div id="warning-jp2" class="warning-box hidden" style="background-color:#FEE2E2; color:#991B1B; border-color:#FCA5A5;">
+            <!-- INFO 2 JP: jam berikutnya otomatis ikut tercatat -->
+            <div id="warning-jp2" class="warning-box hidden" style="background-color:#DCFCE7; color:#166534; border-color:#86EFAC;">
                 <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;">
                     <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
                     <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
@@ -585,7 +585,7 @@
         </div>
 
         <!-- Tag Versi Aplikasi di Tengah Paling Bawah -->
-        <div class="version-tag">V.9426-b</div>
+        <div class="version-tag">V.1512-2jp</div>
 
     </div>
 
@@ -791,8 +791,8 @@
                     const warnJp2 = document.getElementById('warning-jp2');
                     if (sesiLanjutan.length > 0) {
                         document.getElementById('warning-jp2-text').innerHTML =
-                            '<b>Jangan lupa absen lagi di jam ke-' + sesiLanjutan.map(s => s.jamKe).join(' dan ke-') +
-                            '!</b> Mohon scan QR kembali saat jam tersebut dimulai ya.';
+                            '<b>Jam ke-' + sesiLanjutan.map(s => s.jamKe).join(' dan ke-') +
+                            ' ikut tercatat otomatis.</b> Cukup absen sekali ini saja.';
                         warnJp2.classList.remove('hidden');
                     } else {
                         warnJp2.classList.add('hidden');
@@ -868,17 +868,12 @@
                 return;
             }
 
-            let listSesiKirim = [{
-                jamKe: dataScanAktif.jamKe,
-                kodeMapel: dataScanAktif.kodeMapel,
-                namaMapel: dataScanAktif.kodeMapel,
-                jamMulai: "" 
-            }];
-
-            // Versi pengingat: JP berikutnya TIDAK diinput otomatis, guru diingatkan untuk absen lagi
-            const pengingatJp2 = sesiLanjutan.length > 0
-                ? "\n\nPENGINGAT: Jangan lupa absen lagi di jam ke-" + sesiLanjutan.map(s => s.jamKe).join(" dan ke-") + " (scan QR kembali saat jam tersebut dimulai)."
-                : "";
+            // Semua JP beruntun dikirim otomatis: SATU kiriman per JP,
+            // supaya tiap JP pasti jadi satu baris di spreadsheet.
+            const listSesiKirim = [
+                { jamKe: dataScanAktif.jamKe, kodeMapel: dataScanAktif.kodeMapel },
+                ...sesiLanjutan.map(x => ({ jamKe: x.jamKe, kodeMapel: x.kodeMapel }))
+            ];
 
             const btnHadir = document.getElementById('btn-hadir');
             btnHadir.innerHTML = `<svg class="animate-spin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" style="animation: spin 1s linear infinite;"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path></svg><span>MENGIRIM...</span>`;
@@ -915,36 +910,44 @@
                                          (now.getMonth() + 1).toString().padStart(2, '0') + '/' + 
                                          now.getFullYear();
 
-                    const payload = {
-                        namaGuru: nama,
-                        kodeGuru: kodeGuruAktif,
-                        kodeKelas: dataScanAktif.kodeKelas,
-                        namaKelas: dataScanAktif.namaKelas,
-                        tanggal: tglFormatted,
-                        jamScan: now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0'),
-                        sesiList: listSesiKirim,
-                        jamKe: dataScanAktif.jamKe,
-                        kodeMapel: dataScanAktif.kodeMapel,
-                        namaMapel: dataScanAktif.kodeMapel,
-                        fotoBase64: compressedBase64 
-                    };
-                    
+                    const jamScan = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+                    const tersimpan = [];
+
                     try {
-                        const response = await fetch(APPS_SCRIPT_URL, {
-                            method: 'POST',
-                            body: JSON.stringify(payload)
-                        });
-                        const result = await response.json();
-                        if(result.status === 'success') {
-                            alert("Absen Berhasil Disimpan!" + pengingatJp2);
-                            location.reload();
-                        } else {
-                            alert("Gagal menyimpan absen. Silakan coba lagi.");
-                            resetForm();
+                        for (const sesi of listSesiKirim) {
+                            const data = {
+                                jamKe: sesi.jamKe,
+                                kodeMapel: sesi.kodeMapel,
+                                namaMapel: sesi.kodeMapel,
+                                jamMulai: ""
+                            };
+                            const payload = {
+                                namaGuru: nama,
+                                kodeGuru: kodeGuruAktif,
+                                kodeKelas: dataScanAktif.kodeKelas,
+                                namaKelas: dataScanAktif.namaKelas,
+                                tanggal: tglFormatted,
+                                jamScan: jamScan,
+                                sesiList: [data],
+                                ...data,
+                                fotoBase64: compressedBase64
+                            };
+                            const response = await fetch(APPS_SCRIPT_URL, {
+                                method: 'POST',
+                                body: JSON.stringify(payload)
+                            });
+                            const result = await response.json();
+                            if (result.status !== 'success') throw new Error(result.message);
+                            tersimpan.push(sesi.jamKe);
                         }
+                        alert("Absen Berhasil Disimpan untuk jam ke-" + tersimpan.join(" dan ke-") + "!");
+                        location.reload();
                     } catch (e) {
-                        alert("Koneksi internet sedang lambat, namun absen Anda sedang diproses oleh sistem. Tekan OK untuk melanjutkan KBM.");
-                        resetForm(); 
+                        const belum = listSesiKirim.map(x => x.jamKe).filter(j => !tersimpan.includes(j));
+                        alert("Belum ada konfirmasi untuk jam ke-" + belum.join(" dan ke-") +
+                              (tersimpan.length ? " (jam ke-" + tersimpan.join(" dan ke-") + " sudah tersimpan)" : "") +
+                              ". Cek Monitor Absen, kalau belum hijau silakan scan ulang.");
+                        resetForm();
                     }
                 };
             };
