@@ -415,7 +415,6 @@
                         </svg>
                         <input list="list-guru" id="namaGuru" class="input-field" placeholder="Contoh: Ahmad...">
                         <datalist id="list-guru">
-                            <option value="GURU PIKET">
                             <option value="KH. Ahmad Multazam">
                             <option value="KH. Ahmad Baehaki, Lc.">
                             <option value="Ustadz. H. Syahroni, S.Pd.I">
@@ -557,20 +556,21 @@
                 <span id="warning-jp2-text"></span>
             </div>
 
-            <!-- Selfie Photo Section -->
+            <!-- Selfie: kamera langsung, tidak bisa dari galeri -->
             <div class="form-group" style="margin-bottom: 20px;">
                 <label class="label-title" style="color: var(--text-sub);">Ambil Foto Selfie di Kelas</label>
-                <div class="photo-upload-box" onclick="document.getElementById('fotoSelfie').click()">
-                    <img id="selfie-preview" src="https://via.placeholder.com/400x220?text=Klik+untuk+ambil+foto+selfie" class="photo-preview-img">
-                    <div class="photo-overlay-btn">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
-                            <circle cx="12" cy="13" r="4"></circle>
-                        </svg>
-                    </div>
+                <div class="photo-upload-box" onclick="ambilSelfie()">
+                    <video id="selfie-video" class="photo-preview-img" autoplay playsinline muted style="transform: scaleX(-1);"></video>
+                    <img id="selfie-preview" class="photo-preview-img hidden" alt="Selfie">
                 </div>
-                <!-- Native Camera Input -->
-                <input type="file" id="fotoSelfie" accept="image/*" capture="user" class="hidden" onchange="previewPhoto(event)">
+                <button type="button" id="btn-selfie" class="btn-primary" style="margin-top: 8px;" onclick="ambilSelfie()"><span>AMBIL FOTO</span></button>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 16px;">
+                <label class="label-title">Materi Hari Ini (opsional)</label>
+                <input type="text" id="materi" class="input-field" style="padding-left: 16px;" maxlength="150" placeholder="Contoh: Simple Past Tense">
+                <label class="label-title">Tugas (opsional)</label>
+                <input type="text" id="tugas" class="input-field" style="padding-left: 16px;" maxlength="150" placeholder="Contoh: LKS hal. 12">
             </div>
 
             <!-- Action Buttons -->
@@ -585,13 +585,13 @@
         </div>
 
         <!-- Tag Versi Aplikasi di Tengah Paling Bawah -->
-        <div class="version-tag">V.1512-2jp</div>
+        <div class="version-tag">V.1512-full</div>
 
     </div>
 
     <!-- Script Logic -->
     <script>
-        const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycby55ka5Oxr_gemyX-6T5xJTTOt50Wby9eRwJh1xyjSuMR9d4fuya208zsW0Qh-wDlbrkw/exec';
+        const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzk-3OcGM9DTUOar7_hryYJl1DQE_vB-YfddP4ben9ZMAHkoFEZRTL_TdbcBw3gpzE6RA/exec';
         
         let jadwalHariIni = [];
         let kodeGuruAktif = ""; 
@@ -599,8 +599,7 @@
         let html5QrCode = null;
         let sesiLanjutan = []; 
 
-        const dataGuruFull = [
-            {kode: "PIKET", nama: "GURU PIKET"},
+        let dataGuruFull = [
             {kode: "1", nama: "KH. Ahmad Multazam"},
             {kode: "2", nama: "KH. Ahmad Baehaki, Lc."},
             {kode: "3", nama: "Ustadz. H. Syahroni, S.Pd.I"},
@@ -639,6 +638,12 @@
                 const response = await fetch(APPS_SCRIPT_URL + '?action=getInitData&_t=' + cacheBuster);
                 const data = await response.json();
                 jadwalHariIni = data.jadwalHariIni || [];
+                if (data.guruData && data.guruData.length) {
+                    dataGuruFull = data.guruData;
+                    const list = document.getElementById('list-guru');
+                    list.innerHTML = '';
+                    dataGuruFull.forEach(g => list.appendChild(new Option(g.nama, g.nama)));
+                }
             } catch (e) {
                 console.error("Gagal memuat jadwal dari server: ", e);
             }
@@ -798,6 +803,8 @@
                         warnJp2.classList.add('hidden');
                     }
 
+                    mulaiSelfie();
+
                     dataScanAktif = {
                         kodeKelas: decodedText,
                         namaKelas: namaKelas,
@@ -820,16 +827,45 @@
             }
         }
 
-        // Preview Foto Selfie
-        function previewPhoto(event) {
-            const file = event.target.files[0];
-            if (file) {
-                const reader = new FileReader();
-                reader.onload = function(e) {
-                    document.getElementById('selfie-preview').src = e.target.result;
-                }
-                reader.readAsDataURL(file);
+        // Selfie langsung dari kamera depan
+        let streamSelfie = null;
+        let fotoSelfieData = "";
+
+        async function mulaiSelfie() {
+            matikanSelfie();
+            fotoSelfieData = "";
+            const video = document.getElementById('selfie-video');
+            video.classList.remove('hidden');
+            document.getElementById('selfie-preview').classList.add('hidden');
+            document.getElementById('btn-selfie').innerHTML = '<span>AMBIL FOTO</span>';
+            try {
+                streamSelfie = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+                video.srcObject = streamSelfie;
+            } catch (e) {
+                alert("Kamera selfie tidak bisa dibuka. Izinkan akses kamera, lalu tekan AMBIL FOTO lagi.");
             }
+        }
+
+        function matikanSelfie() {
+            if (streamSelfie) streamSelfie.getTracks().forEach(t => t.stop());
+            streamSelfie = null;
+        }
+
+        function ambilSelfie() {
+            const video = document.getElementById('selfie-video');
+            if (fotoSelfieData || !streamSelfie || !video.videoWidth) { mulaiSelfie(); return; }
+            const skala = Math.min(1, 800 / video.videoWidth);
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth * skala;
+            canvas.height = video.videoHeight * skala;
+            canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+            fotoSelfieData = canvas.toDataURL('image/jpeg', 0.8);
+            const img = document.getElementById('selfie-preview');
+            img.src = fotoSelfieData;
+            img.classList.remove('hidden');
+            video.classList.add('hidden');
+            document.getElementById('btn-selfie').innerHTML = '<span>ULANGI FOTO</span>';
+            matikanSelfie();
         }
 
         // Reset & Kembali ke Layar Awal (Satu-satunya Penangan Pembersihan Kamera jika Batal)
@@ -847,8 +883,10 @@
             document.getElementById('screen-scan').classList.remove('hidden');
             document.getElementById('reader').classList.add('hidden');
             document.getElementById('btn-scan').classList.remove('hidden');
-            document.getElementById('selfie-preview').src = 'https://via.placeholder.com/400x220?text=Klik+untuk+ambil+foto+selfie';
-            document.getElementById('fotoSelfie').value = '';
+            matikanSelfie();
+            fotoSelfieData = "";
+            document.getElementById('materi').value = '';
+            document.getElementById('tugas').value = '';
             
             document.getElementById('warning-jadwal').classList.add('hidden');
             document.getElementById('warning-jp2').classList.add('hidden');
@@ -861,10 +899,9 @@
         // 4. Kirim Data Absen
         async function submitAbsen() {
             const nama = document.getElementById('result-nama-guru').value;
-            const fileInput = document.getElementById('fotoSelfie');
 
-            if(!nama || fileInput.files.length === 0) {
-                alert("Mohon lengkapi foto selfie terlebih dahulu!");
+            if(!nama || !fotoSelfieData) {
+                alert("Mohon ambil foto selfie terlebih dahulu!");
                 return;
             }
 
@@ -879,32 +916,9 @@
             btnHadir.innerHTML = `<svg class="animate-spin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" style="animation: spin 1s linear infinite;"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path></svg><span>MENGIRIM...</span>`;
             btnHadir.disabled = true;
 
-            const file = fileInput.files[0];
-            const reader = new FileReader();
-            
-            reader.onload = function(event) {
-                const img = new Image();
-                img.src = event.target.result;
-
-                img.onload = async function() {
-                    const canvas = document.createElement('canvas');
-                    const MAX_WIDTH = 800; 
-                    let width = img.width;
-                    let height = img.height;
-
-                    if (width > MAX_WIDTH) {
-                        height = height * (MAX_WIDTH / width);
-                        width = MAX_WIDTH;
-                    }
-
-                    canvas.width = width;
-                    canvas.height = height;
-
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, 0, 0, width, height);
-
-                    const compressedBase64 = canvas.toDataURL('image/jpeg', 0.8);
-                    
+                    const compressedBase64 = fotoSelfieData;
+                    const materi = document.getElementById('materi').value.trim();
+                    const tugas = document.getElementById('tugas').value.trim();
                     const now = new Date();
                     const tglFormatted = now.getDate().toString().padStart(2, '0') + '/' + 
                                          (now.getMonth() + 1).toString().padStart(2, '0') + '/' + 
@@ -930,6 +944,8 @@
                                 jamScan: jamScan,
                                 sesiList: [data],
                                 ...data,
+                                materi: materi,
+                                tugas: tugas,
                                 fotoBase64: compressedBase64
                             };
                             const response = await fetch(APPS_SCRIPT_URL, {
@@ -949,10 +965,6 @@
                               ". Cek Monitor Absen, kalau belum hijau silakan scan ulang.");
                         resetForm();
                     }
-                };
-            };
-            
-            reader.readAsDataURL(file);
         }
     </script>
 </body>
